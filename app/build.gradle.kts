@@ -14,8 +14,8 @@ android {
         applicationId = "app.timiao.et"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         // The kernel .so is built only for these ABIs; drop other ABIs that libraries bring in.
