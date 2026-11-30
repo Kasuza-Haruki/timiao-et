@@ -159,7 +159,8 @@ fun HomeScreen(
             ) {
                 CatMascot(
                     state = if (reconnecting) LinkState.Connecting else status.state,
-                    modifier = Modifier.size(width = 208.dp, height = 184.dp),
+                    modifier = Modifier.size(width = 216.dp, height = 190.dp),
+                    interactive = true,
                 )
                 Text(
                     text = statusTitle,
