@@ -5,7 +5,7 @@ import android.content.Context
 /** Reads the pinned EasyTier tag from assets or a BuildConfig value supplied by the wiring. */
 public object KernelTag {
     public const val ASSET_NAME: String = "kernel_tag.txt"
-    public const val FALLBACK: String = "v2.7.1"
+    public const val FALLBACK: String = "v2.6.4"
 
     /** First non-empty, non-comment line. Unit-testable. */
     public fun parse(raw: String?): String? = raw

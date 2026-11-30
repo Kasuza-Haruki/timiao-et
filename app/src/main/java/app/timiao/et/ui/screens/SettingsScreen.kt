@@ -45,7 +45,7 @@ import app.timiao.et.ui.navigation.Routes
 import app.timiao.et.ui.theme.LocalGlassColors
 import app.timiao.et.ui.theme.LocalReducedMotion
 
-const val KERNEL_TAG = "v2.7.1"
+const val KERNEL_TAG = "v2.6.4"
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, onOpen: (String) -> Unit = {}) {

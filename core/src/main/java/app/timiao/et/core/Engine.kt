@@ -23,6 +23,7 @@ public interface NativeBridge {
     public fun setTunFd(instanceName: String, fd: Int): Int
     public fun collectNetworkInfos(maxLength: Int): String?
     public fun deleteNetworkInstance(instanceName: String): Int
+    public fun retainNetworkInstances(instanceNames: List<String>): Int = 0
     public fun getLastError(): String?
 }
 

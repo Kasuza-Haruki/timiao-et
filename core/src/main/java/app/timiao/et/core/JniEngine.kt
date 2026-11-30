@@ -263,6 +263,8 @@ public class JniNativeBridge : NativeBridge {
     override fun collectNetworkInfos(maxLength: Int): String? = EasyTierJNI.collectNetworkInfos(maxLength)
     override fun deleteNetworkInstance(instanceName: String): Int =
         EasyTierJNI.deleteNetworkInstance(instanceName)
+    override fun retainNetworkInstances(instanceNames: List<String>): Int =
+        EasyTierJNI.retainNetworkInstance(if (instanceNames.isEmpty()) null else instanceNames.toTypedArray())
     override fun getLastError(): String? = EasyTierJNI.getLastError()
 }
 
@@ -389,7 +391,7 @@ public class JniEngine(
             }
             jobs[key] = scope.launch { poll(key) }
         } catch (e: Exception) {
-            if (nativeStarted) runCatching { bridge.deleteNetworkInstance(config.instanceName) }
+            if (nativeStarted) stopNativeInstance(config.instanceName)
             _status.update {
                 it + (
                     key to NetworkStatus(
@@ -416,7 +418,7 @@ public class JniEngine(
             runCatching { bridge.setTunFd(instance.config.instanceName, 0) }
             delay(TUN_DRAIN_MS)
         }
-        runCatching { bridge.deleteNetworkInstance(instance.config.instanceName) }
+        stopNativeInstance(instance.config.instanceName)
         tunMutex.withLock {
             if (specs.remove(id) != null) {
                 if (specs.isEmpty()) {
@@ -442,6 +444,18 @@ public class JniEngine(
                     error = null,
                 )
                 )
+        }
+    }
+
+    private fun stopNativeInstance(instanceName: String) {
+        try {
+            bridge.deleteNetworkInstance(instanceName)
+        } catch (_: UnsatisfiedLinkError) {
+            // EasyTier v2.6.x exports retainNetworkInstance instead of deleteNetworkInstance.
+            val keep = running.values.map { it.config.instanceName }.filter { it != instanceName }
+            runCatching { bridge.retainNetworkInstances(keep) }
+        } catch (_: Throwable) {
+            // Best-effort cleanup during stop/failure paths.
         }
     }
 

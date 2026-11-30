@@ -60,8 +60,8 @@ from the EasyTier project.
 
 - Project: EasyTier
 - Upstream: https://github.com/EasyTier/EasyTier
-- Pinned tag: `v2.7.1` (see `kernel/UPSTREAM_TAG`)
-- Source at the pinned tag: https://github.com/EasyTier/EasyTier/tree/v2.7.1
+- Pinned tag: `v2.6.4` (see `kernel/UPSTREAM_TAG`)
+- Source at the pinned tag: https://github.com/EasyTier/EasyTier/tree/v2.6.4
 - License: GNU Lesser General Public License v3.0 only (LGPL-3.0-only)
 - License text: https://github.com/EasyTier/EasyTier/blob/main/LICENSE
 - SPDX identifier: `LGPL-3.0-only`
@@ -72,7 +72,7 @@ facade. The app does not prevent replacing it with a compatible build.
 
 ### Our kernel patches
 
-The shipped kernel is the upstream `v2.7.1` source plus two local patches in
+The shipped kernel is the upstream `v2.6.4` source plus two local patches in
 `kernel/patches/`:
 
 | Patch | Files | Purpose |
