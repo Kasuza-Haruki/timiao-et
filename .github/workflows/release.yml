@@ -13,6 +13,9 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  NDK_VERSION: "27.0.12077973"
+
 jobs:
   release:
     name: Build & Publish Release
@@ -23,6 +26,96 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Resolve pinned kernel tag
+        id: kernel
+        run: |
+          set -euo pipefail
+          tag="$(tr -d '[:space:]' < kernel/UPSTREAM_TAG)"
+          if [[ -z "${tag}" ]]; then
+            echo "::error::kernel/UPSTREAM_TAG is empty"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+          echo "Pinned EasyTier kernel tag: ${tag}"
+
+      - name: Restore cached kernel jniLibs
+        id: kernel_cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            app/src/main/jniLibs
+            kernel/out/PATCH_STATUS.txt
+          key: jnilibs-${{ runner.os }}-${{ steps.kernel.outputs.tag }}-${{ hashFiles('kernel/patches/**', 'scripts/build-kernel.sh') }}
+
+      - name: Install Rust
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1, toolchain 1.95
+        with:
+          toolchain: "1.95"
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2
+        with:
+          tool: cargo-ndk
+
+      - name: Install protoc
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq protobuf-compiler
+
+      - name: Cache cargo
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            kernel/cargo-target
+          key: kernel-cargo-${{ runner.os }}-${{ steps.kernel.outputs.tag }}-${{ hashFiles('scripts/build-kernel.sh') }}
+          restore-keys: |
+            kernel-cargo-${{ runner.os }}-${{ steps.kernel.outputs.tag }}-
+
+      - name: Install Android NDK r27
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          yes | "${SDK}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${SDK}/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${SDK}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${SDK}/ndk/${NDK_VERSION}" >> "${GITHUB_ENV}"
+
+      - name: Build EasyTier kernel (.so)
+        if: steps.kernel_cache.outputs.cache-hit != 'true'
+        env:
+          TAG: ${{ steps.kernel.outputs.tag }}
+          EASYTIER_PROXY: ""
+          EASYTIER_LOCAL_SRC: ""
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-kernel.sh
+          ./scripts/build-kernel.sh \
+            --tag "${TAG}" \
+            --abis "arm64-v8a,x86_64"
+
+      - name: Verify kernel .so files are present
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a x86_64; do
+            so="app/src/main/jniLibs/${abi}/libeasytier_android_jni.so"
+            if [[ ! -s "${so}" ]]; then
+              echo "::error::Missing native kernel library: ${so}"
+              exit 1
+            fi
+          done
+          python3 scripts/check-elf.py --summary \
+            app/src/main/jniLibs/arm64-v8a/libeasytier_android_jni.so \
+            app/src/main/jniLibs/x86_64/libeasytier_android_jni.so
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
