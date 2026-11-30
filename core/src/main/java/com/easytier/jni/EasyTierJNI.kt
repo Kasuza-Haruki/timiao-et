@@ -1,5 +1,7 @@
 package com.easytier.jni
 
+import app.timiao.et.core.kernel.KernelNativeLoader
+
 fun interface ConfigServerEventCallback {
     fun onEvent(eventJson: String)
 }
@@ -7,8 +9,9 @@ fun interface ConfigServerEventCallback {
 /** EasyTier JNI 接口类 提供 Android 应用调用 EasyTier 核心网络功能的接口 */
 object EasyTierJNI {
     init {
-        // 加载本地库
-        System.loadLibrary("easytier_android_jni")
+        // Cold-replace: override under filesDir/kernel/<abi>/ if present, else APK jniLibs.
+        // New kernels take effect only after process restart — not a hot-swap while VPN runs.
+        KernelNativeLoader.ensureLoaded()
     }
 
     /**

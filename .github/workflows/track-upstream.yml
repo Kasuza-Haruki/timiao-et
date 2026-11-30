@@ -60,14 +60,15 @@ jobs:
             # keeps an old one flagged stable, so `releases/latest` is stale.
             # Take the highest version among all published releases instead.
             tag="$( { gh api 'repos/EasyTier/EasyTier/releases?per_page=100' \
-              --jq '.[] | select(.draft | not) | .tag_name' \
+              --jq '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
               | python3 scripts/semver.py max; } || true )"
             if [[ -z "${tag}" ]]; then
               echo "::error::Could not resolve an upstream release tag"
               exit 1
             fi
             # The same guard applies: never move to a version we already have.
-            if [[ "${tag}" != "" && ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            if [[ "${tag}" != "" && ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Upstream tag failed validation: ${tag}"
               exit 1
             fi

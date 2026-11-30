@@ -130,7 +130,7 @@ fun SettingsScreen(vm: AppViewModel, onOpen: (String) -> Unit = {}) {
         }
 
         item { SectionLabel(stringResource(R.string.settings_section_about)) }
-        item { UpdateCard(currentVersion = BuildConfig.VERSION_NAME, currentKernel = KERNEL_TAG) }
+        item { UpdateCard(currentVersion = BuildConfig.VERSION_NAME) }
         item {
             Column(
                 modifier = Modifier
@@ -139,7 +139,9 @@ fun SettingsScreen(vm: AppViewModel, onOpen: (String) -> Unit = {}) {
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 InfoRow(stringResource(R.string.settings_app_version), BuildConfig.VERSION_NAME)
-                InfoRow(stringResource(R.string.settings_kernel_version), stringResource(R.string.settings_kernel_value, KERNEL_TAG))
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val activeKernel = remember(ctx) { app.timiao.et.update.KernelPackageStore(ctx).activeTag() }
+                InfoRow(stringResource(R.string.settings_kernel_version), stringResource(R.string.settings_kernel_value, activeKernel))
                 InfoRow(stringResource(R.string.settings_package), BuildConfig.APPLICATION_ID)
                 InfoRow(stringResource(R.string.settings_animation), stringResource(if (reduced) R.string.settings_animation_reduced else R.string.settings_animation_system))
             }

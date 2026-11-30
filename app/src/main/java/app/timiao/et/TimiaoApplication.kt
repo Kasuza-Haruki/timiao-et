@@ -11,6 +11,7 @@ open class TimiaoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.timiao.et.core.kernel.KernelNativeLoader.configure(filesDir)
         container.startTrafficRecording()
         app.timiao.et.auto.AutoConnect.ensureRegistered(this)
         app.timiao.et.auto.AutoConnect.ensureInProcess(this)

@@ -44,4 +44,69 @@ class GitHubReleaseParserTest {
         val json = """{"tag_name":"v1.0.0","body":"中文"}"""
         assertEquals("中文", GitHubReleaseParser.parse(json)!!.body)
     }
+
+    @Test
+    fun `prefers signed timiao apk over unsigned`() {
+        val json = """
+            {"tag_name":"v1.2.0","assets":[
+              {"name":"timiao-et-v1.2.0-unsigned.apk",
+               "browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-et-v1.2.0-unsigned.apk"},
+              {"name":"timiao-et.apk",
+               "browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-et.apk"}
+            ]}
+        """.trimIndent()
+        assertEquals(
+            "https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-et.apk",
+            GitHubReleaseParser.parse(json)!!.apkDownloadUrl,
+        )
+    }
+
+    @Test
+    fun `ignores non github apk hosts`() {
+        val json = """
+            {"tag_name":"v1.0.0","assets":[
+              {"browser_download_url":"https://evil.example/timiao-et.apk"}
+            ]}
+        """.trimIndent()
+        assertNull(GitHubReleaseParser.parse(json)!!.apkDownloadUrl)
+    }
+
+    @Test
+    fun `picks timiao kernel so for abi`() {
+        val json = """
+            {"tag_name":"v1.2.0","assets":[
+              {"browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-kernel-v1.2.0-x86_64.so"},
+              {"browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-kernel-v1.2.0-arm64-v8a.so"},
+              {"browser_download_url":"https://evil.example/timiao-kernel-v1.2.0-arm64-v8a.so"}
+            ]}
+        """.trimIndent()
+        assertEquals(
+            "https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-kernel-v1.2.0-arm64-v8a.so",
+            GitHubReleaseParser.pickKernelSoUrl(json, "arm64-v8a"),
+        )
+        assertEquals(
+            "https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/timiao-kernel-v1.2.0-x86_64.so",
+            GitHubReleaseParser.pickKernelSoUrl(json, "x86_64"),
+        )
+        assertNull(GitHubReleaseParser.pickKernelSoUrl(json, "armeabi-v7a"))
+    }
+
+    @Test
+    fun `picks named text assets on github hosts`() {
+        val json = """
+            {"assets":[
+              {"browser_download_url":"https://evil.example/kernel-manifest.txt"},
+              {"browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/kernel-manifest.txt"},
+              {"browser_download_url":"https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/SHA256SUMS.txt"}
+            ]}
+        """.trimIndent()
+        assertEquals(
+            "https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/kernel-manifest.txt",
+            GitHubReleaseParser.pickNamedAssetUrl(json, "kernel-manifest.txt"),
+        )
+        assertEquals(
+            "https://github.com/Kasuza-Haruki/timiao-et/releases/download/v1.2.0/SHA256SUMS.txt",
+            GitHubReleaseParser.pickNamedAssetUrl(json, "SHA256SUMS.txt"),
+        )
+    }
 }

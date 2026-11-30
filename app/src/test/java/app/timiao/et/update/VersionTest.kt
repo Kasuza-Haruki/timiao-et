@@ -56,4 +56,17 @@ class VersionTest {
         assertEquals("2.7.1", normalizeVersion(" v2.7.1 "))
         assertEquals("2.7.1", normalizeVersion("V2.7.1"))
     }
+
+    @Test
+    fun `kernel update candidate compares easytier pins only`() {
+        assertTrue(isKernelUpdateCandidate("v2.8.0", "v2.7.1"))
+        assertFalse(isKernelUpdateCandidate("v2.7.1", "v2.7.1"))
+        assertFalse(isKernelUpdateCandidate("v2.6.0", "v2.7.1"))
+        // Timiao app tags must not win over EasyTier pins via major-number tricks.
+        assertFalse(isKernelUpdateCandidate("v1.2.0", "v2.7.1"))
+        assertFalse(isKernelUpdateCandidate("v2.8.0-rc1", "v2.7.1"))
+        assertFalse(isKernelUpdateCandidate("v2.8.0-beta.1", "v2.7.1"))
+        assertTrue(isStableVersion("v2.8.0"))
+        assertFalse(isStableVersion("v2.8.0-rc1"))
+    }
 }

@@ -10,7 +10,15 @@ public sealed interface UpdateResult {
     public data class Available(
         val latest: String,
         val url: String = "",
+        /** Direct APK asset URL when the GitHub release uploaded one. */
+        val apkUrl: String? = null,
         val notes: String? = null,
+        /** Direct Timiao kernel `.so` URL for the device ABI, when present. */
+        val kernelUrl: String? = null,
+        /** Expected sha256 (lowercase hex) for [kernelUrl]. */
+        val kernelSha256: String? = null,
+        /** ABI matched for [kernelUrl] (e.g. `arm64-v8a`). */
+        val kernelAbi: String? = null,
     ) : UpdateResult
 
     public data class UpToDate(val latest: String) : UpdateResult
@@ -27,44 +35,115 @@ public sealed interface HttpResponse {
 }
 
 /**
- * Checks GitHub releases only. It never downloads or replaces native code:
- * Android must not load native libraries downloaded at runtime.
+ * Checks GitHub Releases. App + Timiao-patched kernel packages come from this
+ * repo's stable releases. Optional [checkUpstreamKernel] only reports EasyTier
+ * official tags (informational — never downloads upstream binaries).
  */
 public class UpdateChecker(
     private val http: (String) -> HttpResponse = HttpGet::fetch,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     public suspend fun checkApp(currentVersion: String): UpdateResult =
-        check(APP_RELEASES_URL, currentVersion)
+        checkAppRelease(currentVersion)
 
-    public suspend fun checkKernel(currentKernel: String): UpdateResult =
-        check(KERNEL_RELEASES_URL, currentKernel)
+    /**
+     * Latest **stable** Timiao release: installable kernel `.so` when its
+     * `easytier=` pin is newer than [currentKernelTag] (EasyTier tag).
+     */
+    public suspend fun checkKernel(currentKernelTag: String, abi: String?): UpdateResult =
+        checkTimiaoKernel(currentKernelTag, abi)
 
-    private suspend fun check(url: String, currentVersion: String): UpdateResult =
+    /** @see checkKernel */
+    public suspend fun checkTimiaoKernel(currentKernelTag: String, abi: String?): UpdateResult =
         withContext(dispatcher) {
-            val response = try {
-                http(url)
-            } catch (_: Throwable) {
-                HttpResponse.Failed
+            if (abi.isNullOrBlank()) return@withContext UpdateResult.Unknown
+            val body = fetchBody(APP_RELEASES_URL) ?: return@withContext UpdateResult.Unknown
+            val release = GitHubReleaseParser.parse(body) ?: return@withContext UpdateResult.Unknown
+            if (release.draft || release.prerelease) return@withContext UpdateResult.Unknown
+
+            val soUrl = GitHubReleaseParser.pickKernelSoUrl(body, abi)
+                ?: return@withContext UpdateResult.Unknown
+
+            val manifestUrl = GitHubReleaseParser.pickNamedAssetUrl(body, "kernel-manifest.txt")
+            val manifestText = manifestUrl?.let { fetchBody(it) }
+            val easytierTag = manifestText?.let { KernelManifestParser.easytier(it) }
+                ?: return@withContext UpdateResult.Unknown
+            val sha = manifestText.let { KernelManifestParser.shaForAbi(it, abi) }
+                ?: resolveKernelShaFromSums(body, soUrl)
+                ?: return@withContext UpdateResult.Unknown
+
+            val latest = normalizeVersion(easytierTag)
+            if (latest.isBlank()) return@withContext UpdateResult.Unknown
+            if (isKernelUpdateCandidate(easytierTag, currentKernelTag)) {
+                UpdateResult.Available(
+                    latest = latest,
+                    url = release.htmlUrl,
+                    notes = release.body?.trim()?.take(600)?.takeIf { it.isNotBlank() },
+                    kernelUrl = soUrl,
+                    kernelSha256 = sha,
+                    kernelAbi = abi,
+                )
+            } else {
+                UpdateResult.UpToDate(latest)
             }
-            val body = when (response) {
-                is HttpResponse.Ok -> response.body
-                else -> return@withContext UpdateResult.Unknown
-            }
+        }
+
+    /**
+     * EasyTier official latest stable-ish tag (draft/prerelease skipped).
+     * Informational only — does not expose download URLs.
+     */
+    public suspend fun checkUpstreamKernel(currentKernelTag: String): UpdateResult =
+        withContext(dispatcher) {
+            val body = fetchBody(KERNEL_RELEASES_URL) ?: return@withContext UpdateResult.Unknown
             val release = GitHubReleaseParser.parse(body) ?: return@withContext UpdateResult.Unknown
             if (release.draft || release.prerelease) return@withContext UpdateResult.Unknown
             val latest = normalizeVersion(release.tagName)
-            if (latest.isBlank()) return@withContext UpdateResult.Unknown
+            if (latest.isBlank() || !isStableVersion(latest)) return@withContext UpdateResult.Unknown
+            if (isNewerVersion(latest, currentKernelTag)) {
+                UpdateResult.Available(latest = latest, url = release.htmlUrl)
+            } else {
+                UpdateResult.UpToDate(latest)
+            }
+        }
+
+    private suspend fun checkAppRelease(currentVersion: String): UpdateResult =
+        withContext(dispatcher) {
+            val body = fetchBody(APP_RELEASES_URL) ?: return@withContext UpdateResult.Unknown
+            val release = GitHubReleaseParser.parse(body) ?: return@withContext UpdateResult.Unknown
+            if (release.draft || release.prerelease) return@withContext UpdateResult.Unknown
+            val latest = normalizeVersion(release.tagName)
+            if (latest.isBlank() || !isStableVersion(latest)) return@withContext UpdateResult.Unknown
             if (isNewerVersion(latest, currentVersion)) {
                 UpdateResult.Available(
                     latest = latest,
                     url = release.htmlUrl,
+                    apkUrl = release.apkDownloadUrl,
                     notes = release.body?.trim()?.take(600)?.takeIf { it.isNotBlank() },
                 )
             } else {
                 UpdateResult.UpToDate(latest)
             }
         }
+
+    private fun resolveKernelShaFromSums(releaseJson: String, soUrl: String): String? {
+        val sumsUrl = GitHubReleaseParser.pickNamedAssetUrl(releaseJson, "SHA256SUMS.txt")
+            ?: return null
+        val text = fetchBody(sumsUrl) ?: return null
+        val fileName = soUrl.substringAfterLast('/')
+        return KernelManifestParser.shaFromSums(text, fileName)
+    }
+
+    private fun fetchBody(url: String): String? {
+        val response = try {
+            http(url)
+        } catch (_: Throwable) {
+            HttpResponse.Failed
+        }
+        return when (response) {
+            is HttpResponse.Ok -> response.body
+            else -> null
+        }
+    }
 
     public companion object {
         public const val APP_RELEASES_URL: String =

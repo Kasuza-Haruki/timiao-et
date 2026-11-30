@@ -75,6 +75,27 @@ private fun splitAlphaNumeric(value: String): List<String> {
 public fun isNewerVersion(candidate: String, current: String): Boolean =
     compareVersions(candidate, current) > 0
 
+/** True when [value] has no pre-release suffix (e.g. `v2.7.1`, not `v2.7.1-rc1`). */
+public fun isStableVersion(value: String): Boolean {
+    val cleaned = normalizeVersion(value)
+    if (cleaned.isBlank()) return false
+    return parseVersion(cleaned).pre.isEmpty()
+}
+
+/**
+ * Whether EasyTier kernel [candidateTag] (from `kernel-manifest.txt` `easytier=`)
+ * should replace the active kernel [currentTag]. Same channel only — Timiao
+ * release tags are not compared here.
+ */
+public fun isKernelUpdateCandidate(candidateTag: String, currentTag: String): Boolean {
+    val candidate = normalizeVersion(candidateTag)
+    val current = normalizeVersion(currentTag)
+    if (candidate.isBlank() || current.isBlank()) return false
+    if (!isStableVersion(candidate)) return false
+    if (candidate.equals(current, ignoreCase = true)) return false
+    return isNewerVersion(candidate, current)
+}
+
 private data class ParsedVersion(val core: List<Int>, val pre: List<String>)
 
 private fun parseVersion(value: String): ParsedVersion {

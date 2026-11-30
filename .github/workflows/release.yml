@@ -174,19 +174,54 @@ jobs:
           mkdir -p "${out_dir}"
           if [[ "${SIGNED}" == "true" ]]; then
             src="app/build/outputs/apk/release/app-release.apk"
-            dst="${out_dir}/timiao-et-${REF_NAME}.apk"
           else
             src="app/build/outputs/apk/release/app-release-unsigned.apk"
-            dst="${out_dir}/timiao-et-${REF_NAME}-unsigned.apk"
           fi
           if [[ ! -f "${src}" ]]; then
             echo "::error::Expected APK not found: ${src}"
             exit 1
           fi
-          cp "${src}" "${dst}"
-          (cd "${out_dir}" && sha256sum *.apk > SHA256SUMS.txt)
+          if [[ "${SIGNED}" == "true" ]]; then
+            # Versioned name for archives; stable name for in-app update discovery.
+            cp "${src}" "${out_dir}/timiao-et-${REF_NAME}.apk"
+            cp "${src}" "${out_dir}/timiao-et.apk"
+          else
+            cp "${src}" "${out_dir}/timiao-et-${REF_NAME}-unsigned.apk"
+          fi
+
+          # Kernel packages: Timiao-patched JNI libs from jniLibs only
+          # (same .so the APK embeds — NOT raw EasyTier upstream binaries).
+          # Versioned asset names only (no unversioned aliases) to avoid ABI mixups.
+          # Checksums for APK + kernel .so share one SHA256SUMS.txt (not a
+          # separate KERNEL-SHA256SUMS.txt). kernel-manifest.txt mirrors the
+          # .so digests as tag=/abi= lines for apps that prefer key=value.
+          for abi in arm64-v8a x86_64; do
+            so_src="app/src/main/jniLibs/${abi}/libeasytier_android_jni.so"
+            if [[ ! -s "${so_src}" ]]; then
+              echo "::error::Missing patched kernel library for packaging: ${so_src}"
+              exit 1
+            fi
+            cp "${so_src}" "${out_dir}/timiao-kernel-${REF_NAME}-${abi}.so"
+          done
+
+          {
+            # tag= Timiao release; easytier= upstream pin used when building the .so
+            # (app compares easytier= against the active EasyTier kernel tag).
+            echo "tag=${REF_NAME}"
+            echo "easytier=${{ steps.kernel.outputs.tag }}"
+            for abi in arm64-v8a x86_64; do
+              name="timiao-kernel-${REF_NAME}-${abi}.so"
+              sha="$(sha256sum "${out_dir}/${name}" | awk '{print $1}')"
+              echo "${abi}=${sha}"
+            done
+          } > "${out_dir}/kernel-manifest.txt"
+
+          (cd "${out_dir}" && sha256sum *.apk *.so > SHA256SUMS.txt)
           cat "${out_dir}/SHA256SUMS.txt"
+          echo "---"
+          cat "${out_dir}/kernel-manifest.txt"
           echo "dir=${out_dir}" >> "${GITHUB_OUTPUT}"
+          echo "signed=${SIGNED}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -205,15 +240,39 @@ jobs:
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          {
+            if [[ "${SIGNED}" == "true" ]]; then
+              echo "Install \`timiao-et.apk\` (or \`timiao-et-${TAG}.apk\`) on Android."
+              echo
+              echo "In-app update: Settings → About → Check for updates → Update now."
+            else
+              echo "> Built without release signing secrets (unsigned APK)."
+              echo
+              echo "In-app update requires a **signed** APK that matches the installed signing key."
+            fi
+            echo
+            echo "Kernel-only packages (Timiao-patched JNI \`.so\`, same build as the APK):"
+            echo "- \`timiao-kernel-${TAG}-arm64-v8a.so\`"
+            echo "- \`timiao-kernel-${TAG}-x86_64.so\`"
+            echo
+            echo "Checksums: \`SHA256SUMS.txt\` (APK + kernel). Manifest: \`kernel-manifest.txt\`."
+            echo "The app can fetch a kernel package separately when desired; these are not raw upstream EasyTier binaries."
+            echo
+            echo "---"
+            echo
+            gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="${TAG}" \
+              --jq .body 2>/dev/null || true
+          } > "${notes_file}"
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${ASSETS_DIR}"/* --clobber
+            gh release edit "${TAG}" --notes-file "${notes_file}"
           else
-            args=("${TAG}" "${ASSETS_DIR}"/* --title "${TAG}" --generate-notes)
+            args=("${TAG}" "${ASSETS_DIR}"/* --title "${TAG}" --notes-file "${notes_file}")
             if [[ "${TAG}" == *-* ]]; then
               args+=(--prerelease)
-            fi
-            if [[ "${SIGNED}" != "true" ]]; then
-              args+=(--notes "> Note: Built without release signing secrets (unsigned APK).")
             fi
             gh release create "${args[@]}"
           fi

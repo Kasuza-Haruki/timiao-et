@@ -134,14 +134,14 @@
 
 - 内核来自官方 EasyTier 源码，版本固定在 [`kernel/UPSTREAM_TAG`](kernel/UPSTREAM_TAG)。
 - 仓库里的 [GitHub Actions](.github/workflows/track-upstream.yml) 每天检查官方新版本。有新版本时会自动编译内核，并开一个 PR 等人工确认。目前 App 打包 64 位手机（arm64-v8a）和模拟器（x86_64）两种架构。
-- 安卓不允许 App 下载并加载新的原生代码，所以内核升级 = 安装新版 App。设置页「关于」会显示当前内核版本，并提示官方是否有新版本。
+- 安卓不允许 App 下载并加载新的原生代码，所以内核升级 = 安装新版 App。设置页「关于」会显示当前内核版本，并提示官方是否有新版本；App 自身可从 GitHub Releases 在应用内下载安装（需已签名的 `timiao-et.apk`）。
 
 ## 隐私与安全
 
 - **配置加密存储**：网络密钥等配置用 Android Keystore 加密后保存在本机，不上传任何地方。
 - **日志不泄露密钥**：官方内核会把网络密钥写进系统日志。缇喵给内核打了两个小补丁（[`kernel/patches/`](kernel/patches)），日志里的密钥显示为 `***`。补丁失效时，release 构建会直接失败；debug 构建不阻止。CI 仍会开一个 PR 便于人工 rebase，但会打上 `do not merge` 标签并在正文顶部警告。
 - **分享默认不含密钥**：二维码、链接和导出文件默认去掉密钥；TOML 原文里的密钥默认遮盖。
-- **App 自身的联网**：只有「检查更新」会访问 `api.github.com`，查询本项目的 Releases 和 EasyTier 的 Releases。打开设置页「关于」时会自动检查一次，也可以点「检查更新」手动触发。请求只发送 GET 和固定 User-Agent，不上传配置、网络密钥、设备标识或使用统计。
+- **App 自身的联网**：设置页「关于」会访问 `api.github.com` 查询本项目与 EasyTier 的 Releases；有新版 App 时，「立即更新」会再从 GitHub Releases 下载 APK（经系统安装器确认后安装）。内核不会单独热替换，随新版 App 一起升级。请求只发送 GET 和固定 User-Agent，不上传配置、网络密钥、设备标识或使用统计。
 - **EasyTier 与诊断**：连接时，EasyTier 只按你的配置连接服务器和节点；诊断页只在你点「开始诊断」时，向你填写的服务器地址发 TCP/UDP 探测。
 - **没有遥测**：没有统计、广告或崩溃上报 SDK。release APK 不含 Google ML Kit、Firebase 或 Google Data Transport。
 
@@ -202,7 +202,7 @@ Timiao (缇喵) is a native Android client for [EasyTier](https://github.com/Eas
 - The network kernel is the official EasyTier source pinned in `kernel/UPSTREAM_TAG`, loaded as a separate dynamic library.
 - Features: Liquid Glass UI, QR/link sharing, per-app split tunneling, auto-connect, diagnostics, traffic stats, a home-screen widget, and the full official configuration.
 - The app code is licensed under Apache-2.0 (see `LICENSE`); the EasyTier kernel is LGPL-3.0. See `THIRD-PARTY-NOTICES.md` for all components and their licenses.
-- The only app-initiated network request is the update check to `api.github.com`: it runs once when the About section opens, or on demand. EasyTier itself connects only to the servers and peers in your configuration.
+- App-initiated network use is limited to GitHub Releases: version checks on About open / tap, and optional APK download for in-app update (system installer still confirms). EasyTier itself connects only to the servers and peers in your configuration.
 - Build steps, module layout, and tests are in `docs/ARCHITECTURE.md`. The UI is available in Chinese and English.
 
 <div align="center">

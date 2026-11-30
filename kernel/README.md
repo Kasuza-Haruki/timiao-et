@@ -10,6 +10,20 @@ This directory pins and builds the EasyTier native kernel used by the app.
   is linked statically into the JNI library.
 - License: LGPL-3.0, see [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md)
 
+## Release assets (GitHub Releases)
+
+Stable Timiao tags (`v*`) also publish kernel-only packages copied from the same
+Timiao-patched `app/src/main/jniLibs/<abi>/libeasytier_android_jni.so` that goes
+into the APK (not raw upstream EasyTier binaries):
+
+- `timiao-kernel-<TAG>-arm64-v8a.so`
+- `timiao-kernel-<TAG>-x86_64.so`
+- `SHA256SUMS.txt` — digests for APK + kernel `.so`
+- `kernel-manifest.txt` — `tag=` (Timiao release) / `easytier=` (upstream pin) / `arm64-v8a=` / `x86_64=` digests
+
+Download URL pattern:
+`https://github.com/Kasuza-Haruki/timiao-et/releases/download/<TAG>/timiao-kernel-<TAG>-arm64-v8a.so`
+
 ## Build
 
 Windows:
@@ -153,6 +167,24 @@ Known limits of the per-instance path:
 Add a JNI patch exposing
 `attachMobileTunFd(fd: Int, instanceNames: Array<String>?)` only if the app
 needs one atomic attach with aggregate route/DNS data. No patch is present now.
+
+## On-device override (cold replace)
+
+The app may load a Timiao-built `libeasytier_android_jni.so` from app-private
+storage instead of the APK `jniLibs` copy. Path:
+
+`{filesDir}/kernel/<abi>/libeasytier_android_jni.so`
+
+with sidecar `override.meta` (`tag=…`, `sha256=…`). Load is once per process:
+override if present and hash-valid, else the bundled library. A bad override is
+deleted and the bundled library is used. This is **not** a hot-swap while VPN
+is running — install, stop VPN, then restart the process. Downloaded kernels
+remain Timiao-built artifacts; patch / secret-redaction checks are unchanged.
+
+In-app **Updates** can download these release assets from the latest **stable**
+Timiao GitHub Release (not EasyTier upstream, not draft/prerelease): verify
+sha256 from `kernel-manifest.txt` / `SHA256SUMS.txt`, install into the override
+path, then restart the process.
 
 ## Notes on libraries
 
