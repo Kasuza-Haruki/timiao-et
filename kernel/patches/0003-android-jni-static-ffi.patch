@@ -1,0 +1,37 @@
+# kernel/patches/0003-android-jni-static-ffi.patch
+# Target: EasyTier v2.6.4
+# Files: easytier-contrib/easytier-ffi/Cargo.toml,
+#        easytier-contrib/easytier-android-jni/Cargo.toml,
+#        easytier-contrib/easytier-android-jni/src/lib.rs
+# Purpose: statically link easytier-ffi into libeasytier_android_jni.so so the
+#   shipped JNI library is self-contained (matches EasyTier v2.7+ layout and
+#   enables single-.so independent kernel updates).
+#
+--- a/easytier-contrib/easytier-ffi/Cargo.toml
++++ b/easytier-contrib/easytier-ffi/Cargo.toml
+@@ -4,7 +4,7 @@
+ edition.workspace = true
+ 
+ [lib]
+-crate-type = ["cdylib"]
++crate-type = ["cdylib", "rlib"]
+ 
+ [dependencies]
+ easytier = { path = "../../easytier" }
+--- a/easytier-contrib/easytier-android-jni/Cargo.toml
++++ b/easytier-contrib/easytier-android-jni/Cargo.toml
+@@ -13,4 +13,5 @@
+ android_logger = "0.13"
+ serde = { version = "1.0.220", features = ["derive"] }
+ serde_json = "1.0"
+-easytier = { path = "../../easytier" }
+\ No newline at end of file
++easytier = { path = "../../easytier" }
++easytier-ffi = { path = "../easytier-ffi" }
+--- a/easytier-contrib/easytier-android-jni/src/lib.rs
++++ b/easytier-contrib/easytier-android-jni/src/lib.rs
+@@ -1,3 +1,4 @@
++use easytier_ffi as _;
+ use easytier::proto::api::manage::{NetworkInstanceRunningInfo, NetworkInstanceRunningInfoMap};
+ use jni::JNIEnv;
+ use jni::objects::{JClass, JObjectArray, JString};

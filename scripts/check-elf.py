@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Check a built EasyTier JNI library.
 
-Verifies the JNI export is present and that every PT_LOAD segment is aligned
-to 16 KB (0x4000), which Android 15+ requires for 16 KB page devices.
+Verifies the JNI export is present, that FFI symbols are statically linked (not
+left undefined in SHT_DYNSYM), and that every PT_LOAD segment is aligned to
+16 KB (0x4000), which Android 15+ requires for 16 KB page devices.
 
 Uses only the standard library so the check does not depend on which toolchain
 binaries an NDK install happens to ship.
@@ -13,6 +14,7 @@ import struct
 import sys
 
 EXPORT = "Java_com_easytier_jni_EasyTierJNI_runNetworkInstance"
+FORBIDDEN_UNDEF = ("run_network_instance",)
 REQUIRED_ALIGN = 0x4000
 PT_LOAD = 1
 SHT_DYNSYM = 11
@@ -68,8 +70,8 @@ def load_alignments(data, phoff, phentsize, phnum):
     return aligns
 
 
-def exported_symbols(data, shoff, shentsize, shnum):
-    """Return the set of defined dynamic symbol names, or None if stripped."""
+def dynamic_symbols(data, shoff, shentsize, shnum):
+    """Return (defined, undefined) dynamic symbol name sets, or None if stripped."""
     if shoff == 0 or shnum == 0:
         return None
     sections = [unpack(ELF64_SHDR, data, shoff + i * shentsize) for i in range(shnum)]
@@ -82,14 +84,19 @@ def exported_symbols(data, shoff, shentsize, shnum):
         strtab_off, strtab_size = sections[link][4], sections[link][5]
         strings = data[strtab_off:strtab_off + strtab_size]
         entsize = entsize or ELF64_SYM.size
-        names = set()
+        defined = set()
+        undefined = set()
         for off in range(dynsym_off, dynsym_off + dynsym_size, entsize):
             st_name, _, _, st_shndx, _, _ = unpack(ELF64_SYM, data, off)
-            if st_name == 0 or st_shndx == SHN_UNDEF:
+            if st_name == 0:
                 continue
             end = strings.find(b"\x00", st_name)
-            names.add(strings[st_name:end].decode("ascii", "replace"))
-        return names
+            name = strings[st_name:end].decode("ascii", "replace")
+            if st_shndx == SHN_UNDEF:
+                undefined.add(name)
+            else:
+                defined.add(name)
+        return defined, undefined
     raise Problem("no dynamic symbol table")
 
 
@@ -99,16 +106,21 @@ def check(path, summary):
     # Any alignment that is a multiple of 16 KB is fine; a linker may pick a
     # larger value (e.g. 0x10000) on a future NDK.
     bad = [hex(a) for a in aligns if a < REQUIRED_ALIGN or a % REQUIRED_ALIGN]
-    symbols = exported_symbols(data, shoff, shentsize, shnum)
-    if symbols is None:
+    sym_sets = dynamic_symbols(data, shoff, shentsize, shnum)
+    if sym_sets is None:
         # Section headers stripped: fall back to the dynamic string table.
         has_export = EXPORT.encode() in data
+        unresolved = []
         note = "export found in raw strings (section headers stripped)"
     else:
-        has_export = EXPORT in symbols
+        defined, undefined = sym_sets
+        has_export = EXPORT in defined
+        unresolved = [s for s in FORBIDDEN_UNDEF if s in undefined]
         note = "export present"
     if not has_export:
         raise Problem(f"missing JNI export {EXPORT}")
+    if unresolved:
+        raise Problem(f"unresolved FFI symbol(s) (easytier-ffi not linked statically): {', '.join(unresolved)}")
     if bad:
         raise Problem(f"PT_LOAD alignment must be {hex(REQUIRED_ALIGN)}, got {', '.join(bad)}")
     if summary:
