@@ -163,6 +163,18 @@ jobs:
       - name: Assemble Release APK
         run: ./gradlew :app:assembleRelease --no-daemon
 
+      - name: Pre-publish APK gate (verify embedded kernel, size, and ELF symbols)
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          if [[ "${SIGNED}" == "true" ]]; then
+            apk="app/build/outputs/apk/release/app-release.apk"
+          else
+            apk="app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          python3 scripts/check-elf.py --apk "${apk}" --min-apk-mb 25 --min-so-mb 10
+
       - name: Prepare release assets
         id: assets
         env:
